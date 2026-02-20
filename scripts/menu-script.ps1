@@ -1,3 +1,7 @@
+# set encoding so banner characters display properly
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
 function Show-EntraGuardBanner {
     [CmdletBinding()]
     param()
