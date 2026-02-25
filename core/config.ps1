@@ -1,4 +1,4 @@
-#  The only place TenantId, paths, and scopes live.
+# The only place TenantId is stored, paths, and scopes live.
 # One person updates this before a run
 
 if ($global:ToolkitConfig) { return }

@@ -1,21 +1,14 @@
-#global admin role assignments module
-#covers CIS M365 Benchmark: 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4
+# modules/globalAdmin.ps1
+# CIS M365 Benchmark: 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4
 
-
-#standardized reporting
 . "$PSScriptRoot\..\core\config.ps1"
 . "$PSScriptRoot\..\core\reporting-helpers.ps1"
 
-
+#region --- HELPER: Get Global Admin Members ---
 function Get-GlobalAdminMembers {
-    #Returns all users/principals assigned the Global Administrator role (active assignments)
     Write-Host "[*] Fetching Global Administrator role members..." -ForegroundColor Cyan
 
-    #Find the activated Global Administrator role in the tenant
-    $allRoles = Invoke-MgGraphRequest -Method GET `
-        -Uri "https://graph.microsoft.com/v1.0/directoryRoles" |
-        Select-Object -ExpandProperty value
-
+    $allRoles        = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/directoryRoles").value
     $globalAdminRole = $allRoles | Where-Object { $_.displayName -eq "Global Administrator" }
 
     if (-not $globalAdminRole) {
@@ -23,18 +16,14 @@ function Get-GlobalAdminMembers {
         return @()
     }
 
-    #Retrieve all members of the Global Administrator role
-    $members = Invoke-MgGraphRequest -Method GET `
-        -Uri "https://graph.microsoft.com/v1.0/directoryRoles/$($globalAdminRole.id)/members" |
-        Select-Object -ExpandProperty value
+    $members = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/directoryRoles/$($globalAdminRole.id)/members").value
 
     Write-Host "[+] Found $($members.Count) Global Admin member(s)." -ForegroundColor Green
     return $members
 }
+#endregion
 
-######################################################
-
-#region --- CHECK CIS 1.1.1: Cloud-Only Admin Accounts ---
+#region --- CIS 1.1.1: Cloud-Only Admin Accounts ---
 function Test-CIS111-CloudOnlyAdmins {
     <#
     .SYNOPSIS
@@ -52,14 +41,12 @@ function Test-CIS111-CloudOnlyAdmins {
 
     Write-Host "[*] CIS 1.1.1 - Checking for cloud-only admin accounts..." -ForegroundColor Cyan
 
-    $findings    = @()
     $syncedAdmins = @()
     $cloudAdmins  = @()
 
     foreach ($member in $AdminMembers) {
-        # Fetch the full user object — we need sync-specific properties
-        $user = Invoke-MgGraphRequest -Method GET `
-            -Uri "https://graph.microsoft.com/v1.0/users/$($member.id)?`$select=displayName,userPrincipalName,onPremisesSyncEnabled,onPremisesImmutableId"
+        $uri  = "https://graph.microsoft.com/v1.0/users/$($member.id)?`$select=displayName,userPrincipalName,onPremisesSyncEnabled,onPremisesImmutableId"
+        $user = Invoke-MgGraphRequest -Method GET -Uri $uri
 
         if ($user.onPremisesSyncEnabled -eq $true -or $null -ne $user.onPremisesImmutableId) {
             $syncedAdmins += $user.userPrincipalName
@@ -68,15 +55,14 @@ function Test-CIS111-CloudOnlyAdmins {
         }
     }
 
-    # Build evidence snapshot
-    $evidenceObj = [PSCustomObject]@{
-        TotalAdmins   = $AdminMembers.Count
-        CloudOnly     = $cloudAdmins
-        SyncedFromAD  = $syncedAdmins
-    }
+    $evidence = [PSCustomObject]@{
+        TotalAdmins  = $AdminMembers.Count
+        CloudOnly    = $cloudAdmins
+        SyncedFromAD = $syncedAdmins
+    } | ConvertTo-Json -Compress
 
     if ($syncedAdmins.Count -eq 0) {
-        $findings += New-FindingObject `
+        return New-FindingObject `
             -CISControl  "1.1.1" `
             -CISLevel    "L1" `
             -Title       "Administrative Accounts Are Cloud-Only" `
@@ -84,10 +70,10 @@ function Test-CIS111-CloudOnlyAdmins {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "All $($AdminMembers.Count) Global Admin account(s) are cloud-only. No on-premises sync detected." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "No action required."
     } else {
-        $findings += New-FindingObject `
+        return New-FindingObject `
             -CISControl  "1.1.1" `
             -CISLevel    "L1" `
             -Title       "Administrative Accounts Are Cloud-Only" `
@@ -95,15 +81,13 @@ function Test-CIS111-CloudOnlyAdmins {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "$($syncedAdmins.Count) admin account(s) are synced from on-premises AD: $($syncedAdmins -join ', '). On-prem compromise can escalate to cloud." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
-            -Remediation "Create dedicated cloud-only admin accounts (e.g., admin@domain.com separate from daily-use UPNs). Remove Global Admin from synced accounts. See CIS 1.1.1."
+            -Evidence    $evidence `
+            -Remediation "Create dedicated cloud-only admin accounts (e.g., admin@yourdomain.com) separate from daily-use UPNs. Remove Global Admin from synced accounts. See CIS 1.1.1."
     }
-
-    return $findings
 }
 #endregion
 
-#region --- CHECK CIS 1.1.2: Emergency Access (Break-Glass) Accounts ---
+#region --- CIS 1.1.2: Emergency Access (Break-Glass) Accounts ---
 function Test-CIS112-EmergencyAccessAccounts {
     <#
     .SYNOPSIS
@@ -120,7 +104,7 @@ function Test-CIS112-EmergencyAccessAccounts {
 
     Write-Host "[*] CIS 1.1.2 - Checking for emergency access (break-glass) accounts..." -ForegroundColor Cyan
 
-    # !! Customize these keywords to match your org's naming convention !!
+    # Customize these keywords to match your org's naming convention
     $emergencyKeywords = @("emergency", "breakglass", "break-glass", "bglass", "e-admin")
 
     $emergencyAccounts = $AdminMembers | Where-Object {
@@ -129,13 +113,12 @@ function Test-CIS112-EmergencyAccessAccounts {
         $emergencyKeywords | Where-Object { $upn -like "*$_*" -or $display -like "*$_*" }
     }
 
-    $count = ($emergencyAccounts | Measure-Object).Count
-
-    $evidenceObj = [PSCustomObject]@{
-        DetectedEmergencyAccounts = ($emergencyAccounts | Select-Object -ExpandProperty userPrincipalName)
+    $count    = ($emergencyAccounts | Measure-Object).Count
+    $evidence = [PSCustomObject]@{
+        DetectedEmergencyAccounts = @($emergencyAccounts | Select-Object -ExpandProperty userPrincipalName)
         KeywordsUsed              = $emergencyKeywords
         TotalGlobalAdmins         = $AdminMembers.Count
-    }
+    } | ConvertTo-Json -Compress
 
     if ($count -ge 2) {
         return New-FindingObject `
@@ -146,9 +129,8 @@ function Test-CIS112-EmergencyAccessAccounts {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "Found $count emergency/break-glass account(s): $($emergencyAccounts.userPrincipalName -join ', ')." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
-            -Remediation "No action required. Verify these accounts are excluded from all Conditional Access policies and credentials are stored securely (e.g., physical safe or Azure Key Vault)."
-
+            -Evidence    $evidence `
+            -Remediation "No action required. Verify these accounts are excluded from all Conditional Access policies and credentials are stored securely."
     } elseif ($count -eq 1) {
         return New-FindingObject `
             -CISControl  "1.1.2" `
@@ -158,9 +140,8 @@ function Test-CIS112-EmergencyAccessAccounts {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "Only 1 emergency/break-glass account detected: $($emergencyAccounts.userPrincipalName -join ', '). CIS 1.1.2 requires at least 2 for redundancy." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
-            -Remediation "Create a second emergency access account. Use a consistent naming convention (e.g., 'emergency-admin01@domain.com'). Store credentials in a secure vault. See CIS 1.1.2."
-
+            -Evidence    $evidence `
+            -Remediation "Create a second emergency access account. Use a consistent naming convention (e.g., emergency-admin01@yourdomain.com). Store credentials in a secure vault. See CIS 1.1.2."
     } else {
         return New-FindingObject `
             -CISControl  "1.1.2" `
@@ -170,20 +151,20 @@ function Test-CIS112-EmergencyAccessAccounts {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "No emergency/break-glass accounts detected among Global Admins using keyword heuristic ($($emergencyKeywords -join ', ')). Manual review recommended." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "Define at least 2 emergency access accounts assigned Global Admin. Exclude them from Conditional Access. Use a consistent naming convention. See CIS 1.1.2."
     }
 }
 #endregion
 
-#region --- CHECK CIS 1.1.3: Global Admin Count (2-4) ---
+#region --- CIS 1.1.3: Global Admin Count (2-4) ---
 function Test-CIS113-AdminCount {
     <#
     .SYNOPSIS
         CIS 1.1.3 (L1) - Ensure that between two and four global admins are designated.
     .DESCRIPTION
         Validates the total count of Global Admin role members against CIS's
-        recommended range of 2–4. Too few creates a lockout risk; too many
+        recommended range of 2-4. Too few creates a lockout risk; too many
         expands the attack surface.
     .PARAMETER AdminMembers
         Array of Global Admin member objects returned by Get-GlobalAdminMembers.
@@ -194,14 +175,13 @@ function Test-CIS113-AdminCount {
 
     Write-Host "[*] CIS 1.1.3 - Checking Global Admin count (required: 2-4)..." -ForegroundColor Cyan
 
-    $count   = $AdminMembers.Count
-    $upnList = ($AdminMembers | Select-Object -ExpandProperty userPrincipalName) -join ', '
-
-    $evidenceObj = [PSCustomObject]@{
-        GlobalAdminCount   = $count
-        GlobalAdminAccounts = ($AdminMembers | Select-Object displayName, userPrincipalName)
-        CISRequiredRange   = "2-4"
-    }
+    $count    = $AdminMembers.Count
+    $upnList  = ($AdminMembers | Select-Object -ExpandProperty userPrincipalName) -join ', '
+    $evidence = [PSCustomObject]@{
+        GlobalAdminCount    = $count
+        GlobalAdminAccounts = @($AdminMembers | Select-Object displayName, userPrincipalName)
+        CISRequiredRange    = "2-4"
+    } | ConvertTo-Json -Compress
 
     if ($count -ge 2 -and $count -le 4) {
         return New-FindingObject `
@@ -212,9 +192,8 @@ function Test-CIS113-AdminCount {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "Global Admin count: $count — within CIS recommended range of 2-4. Accounts: $upnList." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "No action required."
-
     } elseif ($count -lt 2) {
         return New-FindingObject `
             -CISControl  "1.1.3" `
@@ -224,9 +203,8 @@ function Test-CIS113-AdminCount {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "Only $count Global Admin(s) found — below the minimum of 2. Risk of admin lockout if the sole account is lost. Accounts: $upnList." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "Designate at least one additional Global Admin to ensure redundancy. Include a break-glass account. See CIS 1.1.3."
-
     } else {
         return New-FindingObject `
             -CISControl  "1.1.3" `
@@ -236,13 +214,13 @@ function Test-CIS113-AdminCount {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "$count Global Admin(s) assigned — exceeds the maximum of 4. Expanded blast radius if any account is compromised. Accounts: $upnList." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
-            -Remediation "Reduce Global Admin assignments to 4 or fewer. Replace with least-privilege roles (e.g., Exchange Admin, User Admin, Security Admin) where full Global Admin is not needed. See CIS 1.1.3."
+            -Evidence    $evidence `
+            -Remediation "Reduce Global Admin assignments to 4 or fewer. Replace with least-privilege roles e.g., Exchange Admin, User Admin, Security Admin where full Global Admin is not needed. See CIS 1.1.3."
     }
 }
 #endregion
 
-#region --- CHECK CIS 5.2.2.1: MFA for All Admin Role Members ---
+#region --- CIS 5.2.2.1: MFA for All Admin Role Members ---
 function Test-CIS5221-MFAForAdmins {
     <#
     .SYNOPSIS
@@ -260,7 +238,6 @@ function Test-CIS5221-MFAForAdmins {
 
     Write-Host "[*] CIS 5.2.2.1 - Checking MFA registration for all Global Admins..." -ForegroundColor Cyan
 
-    # Recognized strong MFA @odata.type values from Graph authentication/methods
     $strongMfaTypes = @(
         "#microsoft.graph.microsoftAuthenticatorAuthenticationMethod",
         "#microsoft.graph.fido2AuthenticationMethod",
@@ -274,10 +251,7 @@ function Test-CIS5221-MFAForAdmins {
     $mfaDetail  = @()
 
     foreach ($member in $AdminMembers) {
-        $methods = Invoke-MgGraphRequest -Method GET `
-            -Uri "https://graph.microsoft.com/v1.0/users/$($member.id)/authentication/methods" |
-            Select-Object -ExpandProperty value
-
+        $methods       = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/users/$($member.id)/authentication/methods").value
         $strongMethods = $methods | Where-Object { $_.'@odata.type' -in $strongMfaTypes }
         $methodNames   = ($strongMethods | Select-Object -ExpandProperty '@odata.type') -replace '#microsoft.graph.', '' -join ', '
 
@@ -287,20 +261,19 @@ function Test-CIS5221-MFAForAdmins {
             $mfaMissing += $member.userPrincipalName
         }
 
-        # Per-user detail row for evidence
         $mfaDetail += [PSCustomObject]@{
             UPN        = $member.userPrincipalName
-            MFAEnabled = ($null -ne $strongMethods -and $strongMethods.Count -gt 0)
+            MFAEnabled = ($strongMethods.Count -gt 0)
             Methods    = if ($methodNames) { $methodNames } else { "Password only" }
         }
     }
 
-    $evidenceObj = [PSCustomObject]@{
+    $evidence = [PSCustomObject]@{
         TotalAdmins      = $AdminMembers.Count
         MFACompliant     = $mfaPresent
         MFANonCompliant  = $mfaMissing
         PerUserBreakdown = $mfaDetail
-    }
+    } | ConvertTo-Json -Compress
 
     if ($mfaMissing.Count -eq 0) {
         return New-FindingObject `
@@ -311,9 +284,8 @@ function Test-CIS5221-MFAForAdmins {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "All $($AdminMembers.Count) Global Admin(s) have at least one strong MFA method registered." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "No action required. Consider enforcing phishing-resistant MFA (FIDO2 or Authenticator with number matching) via Conditional Access Authentication Strength policy."
-
     } else {
         return New-FindingObject `
             -CISControl  "5.2.2.1" `
@@ -323,13 +295,13 @@ function Test-CIS5221-MFAForAdmins {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "$($mfaMissing.Count) of $($AdminMembers.Count) Global Admin(s) have NO strong MFA method registered: $($mfaMissing -join ', ')." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "Enforce MFA registration via a Conditional Access policy targeting all users with admin roles. Use Authentication Strength requiring phishing-resistant MFA. See CIS 5.2.2.1."
     }
 }
 #endregion
 
-#region --- CHECK CIS 5.3.4: PIM Approval Required for Global Admin Activation ---
+#region --- CIS 5.3.4: PIM Approval Required for Global Admin Activation ---
 function Test-CIS534-PIMApprovalRequired {
     <#
     .SYNOPSIS
@@ -345,12 +317,10 @@ function Test-CIS534-PIMApprovalRequired {
 
     Write-Host "[*] CIS 5.3.4 - Checking PIM approval requirement for Global Admin activation..." -ForegroundColor Cyan
 
-    $findings = @()
-
     # Step 1: Get Global Administrator role definition ID
-    $globalAdminRole = Invoke-MgGraphRequest -Method GET `
-        -Uri "https://graph.microsoft.com/v1.0/roleManagement/directory/roleDefinitions?`$filter=displayName eq 'Global Administrator'" |
-        Select-Object -ExpandProperty value | Select-Object -First 1
+    $globalAdminRole = (Invoke-MgGraphRequest -Method GET `
+        -Uri "https://graph.microsoft.com/v1.0/roleManagement/directory/roleDefinitions?`$filter=displayName eq 'Global Administrator'").value |
+        Select-Object -First 1
 
     if (-not $globalAdminRole) {
         return New-FindingObject `
@@ -366,9 +336,9 @@ function Test-CIS534-PIMApprovalRequired {
     }
 
     # Step 2: Find the PIM policy assignment for this role
-    $policyAssignment = Invoke-MgGraphRequest -Method GET `
-        -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicyAssignments?`$filter=roleDefinitionId eq '$($globalAdminRole.id)' and scopeType eq 'DirectoryRole' and scopeId eq '/'" |
-        Select-Object -ExpandProperty value | Select-Object -First 1
+    $policyAssignment = (Invoke-MgGraphRequest -Method GET `
+        -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicyAssignments?`$filter=roleDefinitionId eq '$($globalAdminRole.id)' and scopeType eq 'DirectoryRole' and scopeId eq '/'").value |
+        Select-Object -First 1
 
     if (-not $policyAssignment) {
         return New-FindingObject `
@@ -383,22 +353,20 @@ function Test-CIS534-PIMApprovalRequired {
             -Remediation "Enable PIM for the Global Administrator role. Convert permanent assignments to eligible assignments. See CIS 5.3.4."
     }
 
-    # Step 3: Pull the policy rules
-    $policyRules = Invoke-MgGraphRequest -Method GET `
-        -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicies/$($policyAssignment.policyId)/rules" |
-        Select-Object -ExpandProperty value
+    # Step 3: Pull the policy rules and check approval setting
+    $policyRules  = (Invoke-MgGraphRequest -Method GET `
+        -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicies/$($policyAssignment.policyId)/rules").value
+    $approvalRule = $policyRules | Where-Object { $_.id -eq "Approval_EndUser_Assignment" }
+    $isApprovalRequired = $approvalRule.setting.isApprovalRequired
 
-    $approvalRule    = $policyRules | Where-Object { $_.id -eq "Approval_EndUser_Assignment" }
-    $approvalEnabled = $approvalRule.setting.isApprovalRequired
+    $evidence = [PSCustomObject]@{
+        RoleDefinitionId   = $globalAdminRole.id
+        PolicyId           = $policyAssignment.policyId
+        ApprovalRuleId     = $approvalRule.id
+        IsApprovalRequired = $isApprovalRequired
+    } | ConvertTo-Json -Compress
 
-    $evidenceObj = [PSCustomObject]@{
-        RoleDefinitionId  = $globalAdminRole.id
-        PolicyId          = $policyAssignment.policyId
-        ApprovalRuleId    = $approvalRule.id
-        IsApprovalRequired = $approvalEnabled
-    }
-
-    if ($approvalEnabled -eq $true) {
+    if ($isApprovalRequired -eq $true) {
         return New-FindingObject `
             -CISControl  "5.3.4" `
             -CISLevel    "L2" `
@@ -407,9 +375,8 @@ function Test-CIS534-PIMApprovalRequired {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "PIM policy requires approval before Global Administrator role can be activated. isApprovalRequired = true." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
+            -Evidence    $evidence `
             -Remediation "No action required. Periodically review the designated approvers to ensure they are current."
-
     } else {
         return New-FindingObject `
             -CISControl  "5.3.4" `
@@ -419,12 +386,12 @@ function Test-CIS534-PIMApprovalRequired {
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
             -Detail      "PIM policy does NOT require approval for Global Administrator activation. isApprovalRequired = false. Any eligible user can self-activate the role." `
-            -Evidence    ($evidenceObj | ConvertTo-Json -Compress) `
-            -Remediation "In Entra ID > PIM > Roles > Global Administrator > Settings, enable 'Require approval to activate' and designate at least one approver. See CIS 5.3.4."
+            -Evidence    $evidence `
+            -Remediation "In Entra ID -> PIM -> Roles -> Global Administrator -> Settings, enable 'Require approval to activate' and designate at least one approver. See CIS 5.3.4."
     }
 }
+#endregion
 
-#######################################
 #region --- MAIN: Invoke-GlobalAdminAssessment ---
 function Invoke-GlobalAdminAssessment {
     <#
@@ -436,45 +403,38 @@ function Invoke-GlobalAdminAssessment {
     .OUTPUTS
         Array of PSCustomObjects (finding objects) for all 5 CIS controls.
     .EXAMPLE
-        Connect-MgGraph -Scopes "RoleManagement.Read.All","Directory.Read.All",
-                                 "UserAuthenticationMethod.Read.All",
-                                 "RoleManagementPolicy.Read.AzureAD"
         $findings = Invoke-GlobalAdminAssessment
         $findings | Export-Csv -Path ".\reports\GlobalAdmin_Findings.csv" -NoTypeInformation
     #>
 
     Write-Host "`n============================================" -ForegroundColor Yellow
     Write-Host "  MODULE: Global Admin Role Assignments"      -ForegroundColor Yellow
-    Write-Host "  Severity: HIGH"                             -ForegroundColor Yellow
-    Write-Host "  CIS Controls: 1.1.1 | 1.1.2 | 1.1.3 | 5.2.2.1 | 5.3.4" -ForegroundColor Yellow
+    Write-Host "  CIS Controls: 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4" -ForegroundColor Yellow
     Write-Host "============================================`n" -ForegroundColor Yellow
 
-    $allFindings = @()
-
-    # --- Data Collection (one API call, shared across checks) ---
     $globalAdmins = Get-GlobalAdminMembers
 
-    # --- Run CIS Checks ---
-    $allFindings += Test-CIS111-CloudOnlyAdmins          -AdminMembers $globalAdmins
-    $allFindings += Test-CIS112-EmergencyAccessAccounts  -AdminMembers $globalAdmins
-    $allFindings += Test-CIS113-AdminCount               -AdminMembers $globalAdmins
-    $allFindings += Test-CIS5221-MFAForAdmins            -AdminMembers $globalAdmins
-    $allFindings += Test-CIS534-PIMApprovalRequired      # Queries PIM independently
+    $allFindings = @(
+        Test-CIS111-CloudOnlyAdmins         -AdminMembers $globalAdmins
+        Test-CIS112-EmergencyAccessAccounts -AdminMembers $globalAdmins
+        Test-CIS113-AdminCount              -AdminMembers $globalAdmins
+        Test-CIS5221-MFAForAdmins           -AdminMembers $globalAdmins
+        Test-CIS534-PIMApprovalRequired
+    )
 
-    # --- Console Summary ---
-    Write-Host "`n--- Assessment Summary ---" -ForegroundColor Yellow
     $passCount    = ($allFindings | Where-Object { $_.Status -eq "Pass"    }).Count
     $failCount    = ($allFindings | Where-Object { $_.Status -eq "Fail"    }).Count
     $warningCount = ($allFindings | Where-Object { $_.Status -eq "Warning" }).Count
 
-    $allFindings | ForEach-Object {
-        $color = switch ($_.Status) {
+    Write-Host "`n--- Assessment Summary ---" -ForegroundColor Yellow
+    foreach ($finding in $allFindings) {
+        $color = switch ($finding.Status) {
             "Pass"    { "Green"  }
             "Fail"    { "Red"    }
             "Warning" { "Yellow" }
             default   { "White"  }
         }
-        Write-Host "  [$($_.Status.ToUpper().PadRight(7))] CIS $($_.CISControl) — $($_.Title)" -ForegroundColor $color
+        Write-Host "  [$($finding.Status.ToUpper().PadRight(7))] CIS $($finding.CISControl) — $($finding.Title)" -ForegroundColor $color
     }
 
     Write-Host "`n  Results: $passCount Pass | $failCount Fail | $warningCount Warning" -ForegroundColor Cyan
@@ -484,25 +444,4 @@ function Invoke-GlobalAdminAssessment {
 }
 #endregion
 
-
-
-# 1. Connect to Microsoft Graph
-Connect-MgGraph -Scopes "RoleManagement.Read.All","Directory.Read.All","UserAuthenticationMethod.Read.All","RoleManagementPolicy.Read.Directory" -TenantId "0f7c66dd-58b8-443f-98b6-f6086afd779a" -Environment Global -UseDeviceAuthentication
-
-# 2. Dot-source the module
-. "C:\Users\sbrown\Desktop\entraguard\modules\globalAdmin.ps1"
-
-# 3. Run the assessment
-$findings = Invoke-GlobalAdminAssessment
-
-# 4. Export results
-$findings | Export-Csv -Path "C:\Users\sbrown\Desktop\entraguard\reports\GlobalAdmin_Findings.csv" -NoTypeInformation
-
-# 5. Preview in console
-$findings | Format-Table CISControl, Status, Title -AutoSize
-
-
-
-
-#Connect-MgGraph -Scopes "RoleManagement.Read.All","Directory.Read.All","UserAuthenticationMethod.Read.All","RoleManagementPolicy.Read.Directory" -TenantId "0f7c66dd-58b8-443f-98b6-f6086afd779a" -Environment Global -UseDeviceAuthentication
 
