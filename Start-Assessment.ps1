@@ -16,6 +16,7 @@ Connect-MgGraph `
     -TenantId    $global:ToolkitConfig.TenantId `
     -Scopes      $global:ToolkitConfig.Scopes `
     -Environment $global:ToolkitConfig.Environment
+    -NoWelcome
 
 #Load modules
 #. "$root\modules\globalAdmin.ps1"
