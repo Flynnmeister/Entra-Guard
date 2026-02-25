@@ -18,14 +18,14 @@ Connect-MgGraph `
     -Environment $global:ToolkitConfig.Environment
 
 #Load modules
-. "$root\modules\globalAdmin.ps1"
-# . "$root\modules\authentication.ps1"
+#. "$root\modules\globalAdmin.ps1"
+. "$root\modules\appCredentials.ps1"  
 # . "$root\modules\conditionalAccess.ps1"
 
 #Run assessments
 $allFindings = @(
     Invoke-GlobalAdminAssessment
-    # Invoke-AuthenticationAssessment
+    Invoke-AppCredentialAssessment
     # Invoke-ConditionalAccessAssessment
 )
 
