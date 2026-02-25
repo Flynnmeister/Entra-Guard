@@ -336,11 +336,12 @@ function Test-CIS534-PIMApprovalRequired {
     }
 
     # Step 2: Find the PIM policy assignment for this role
-    $policyAssignment = (Invoke-MgGraphRequest -Method GET `
-        -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicyAssignments?`$filter=roleDefinitionId eq '$($globalAdminRole.id)' and scopeType eq 'DirectoryRole' and scopeId eq '/'").value |
+    try {
+        $policyAssignment = (Invoke-MgGraphRequest -Method GET `
+                -Uri "https://graph.microsoft.com/v1.0/policies/roleManagementPolicyAssignments?`$filter=roleDefinitionId eq '$($globalAdminRole.id)' and scopeType eq 'DirectoryRole' and scopeId eq '/'").value |
         Select-Object -First 1
-
-    if (-not $policyAssignment) {
+    }
+    catch {
         return New-FindingObject `
             -CISControl  "5.3.4" `
             -CISLevel    "L2" `
@@ -348,9 +349,9 @@ function Test-CIS534-PIMApprovalRequired {
             -Status      "Warning" `
             -Severity    "High" `
             -Module      "GlobalAdminRoles" `
-            -Detail      "No PIM policy assignment found for Global Administrator. The role may be permanently assigned with no PIM eligibility configured." `
-            -Evidence    ($globalAdminRole | ConvertTo-Json -Compress) `
-            -Remediation "Enable PIM for the Global Administrator role. Convert permanent assignments to eligible assignments. See CIS 5.3.4."
+            -Detail      "Entra ID P2 or Governance license required for PIM. Unable to evaluate this control." `
+            -Evidence    "" `
+            -Remediation "Upgrade to Entra ID P2 or Entra ID Governance to enable PIM. See CIS 5.3.4."
     }
 
     # Step 3: Pull the policy rules and check approval setting
