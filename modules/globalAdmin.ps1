@@ -59,7 +59,7 @@ function Test-CIS111-CloudOnlyAdmins {
         TotalAdmins  = $AdminMembers.Count
         CloudOnly    = $cloudAdmins
         SyncedFromAD = $syncedAdmins
-    } | ConvertTo-Json -Compress
+    } | ConvertTo-Json -Compress -Depth 5
 
     if ($syncedAdmins.Count -eq 0) {
         return New-FindingObject `
@@ -118,7 +118,7 @@ function Test-CIS112-EmergencyAccessAccounts {
         DetectedEmergencyAccounts = @($emergencyAccounts | Select-Object -ExpandProperty userPrincipalName)
         KeywordsUsed              = $emergencyKeywords
         TotalGlobalAdmins         = $AdminMembers.Count
-    } | ConvertTo-Json -Compress
+    } | ConvertTo-Json -Compress -Depth 5
 
     if ($count -ge 2) {
         return New-FindingObject `
@@ -181,7 +181,7 @@ function Test-CIS113-AdminCount {
         GlobalAdminCount    = $count
         GlobalAdminAccounts = @($AdminMembers | Select-Object displayName, userPrincipalName)
         CISRequiredRange    = "2-4"
-    } | ConvertTo-Json -Compress
+    } | ConvertTo-Json -Compress -Depth 5
 
     if ($count -ge 2 -and $count -le 4) {
         return New-FindingObject `
@@ -273,7 +273,7 @@ function Test-CIS5221-MFAForAdmins {
         MFACompliant     = $mfaPresent
         MFANonCompliant  = $mfaMissing
         PerUserBreakdown = $mfaDetail
-    } | ConvertTo-Json -Compress
+    } | ConvertTo-Json -Compress -Depth 5
 
     if ($mfaMissing.Count -eq 0) {
         return New-FindingObject `
@@ -365,7 +365,7 @@ function Test-CIS534-PIMApprovalRequired {
         PolicyId           = $policyAssignment.policyId
         ApprovalRuleId     = $approvalRule.id
         IsApprovalRequired = $isApprovalRequired
-    } | ConvertTo-Json -Compress
+    } | ConvertTo-Json -Compress -Depth 5
 
     if ($isApprovalRequired -eq $true) {
         return New-FindingObject `
