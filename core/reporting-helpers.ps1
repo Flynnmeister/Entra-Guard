@@ -1,32 +1,29 @@
-# /scripts/core/reporting-helpers.ps1
-#helps standardize the output across all modules 
-
+# Defines the finding schema used by every module.
 
 function New-FindingObject {
     param (
-        [string]$CISControl,
-        [string]$Title,
-        [ValidateSet("Pass","Fail","Warning","Info")]
-        [string]$Status,
-        [ValidateSet("High","Medium","Low","Info")]
-        [string]$Severity = "Info",
-        [string]$Module,
-        [string]$Detail,
-        [string]$Remediation,
-        [string]$Evidence = "",
-        [ValidateSet("L1","L2","")]
-        [string]$CISLevel = "L1"
+        [Parameter(Mandatory)][string]$CISControl,
+        [Parameter(Mandatory)][string]$CISLevel,
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][ValidateSet("Pass","Fail","Warning","Error")][string]$Status,
+        [Parameter(Mandatory)][ValidateSet("Critical","High","Medium","Low","Informational")][string]$Severity,
+        [Parameter(Mandatory)][string]$Module,
+        [Parameter(Mandatory)][string]$Detail,
+        [string]$Evidence    = "",
+        [string]$Remediation = ""
     )
+
     return [PSCustomObject]@{
-        Module      = $Module
+        Timestamp   = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+        TenantId    = $global:ToolkitConfig.TenantId
         CISControl  = $CISControl
         CISLevel    = $CISLevel
+        Module      = $Module
         Title       = $Title
-        Severity    = $Severity
         Status      = $Status
+        Severity    = $Severity
         Detail      = $Detail
         Evidence    = $Evidence
         Remediation = $Remediation
-        Timestamp   = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
     }
 }

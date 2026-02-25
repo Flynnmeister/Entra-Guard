@@ -3,7 +3,8 @@
 
 
 #standardized reporting
-. "$PSScriptRoot\..\scripts\core\reporting-helpers.ps1"
+. "$PSScriptRoot\..\core\config.ps1"
+. "$PSScriptRoot\..\core\reporting-helpers.ps1"
 
 
 function Get-GlobalAdminMembers {
