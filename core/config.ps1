@@ -1,6 +1,3 @@
-# The only place TenantId is stored, paths, and scopes live.
-# One person updates this before a run
-
 if ($global:ToolkitConfig) { return }
 
 $global:ToolkitConfig = @{
@@ -14,3 +11,5 @@ $global:ToolkitConfig = @{
         "RoleManagementPolicy.Read.Directory"
     )
 }
+
+Write-Host "[*] ToolkitConfig loaded. Tenant: $($global:ToolkitConfig.TenantId)" -ForegroundColor DarkGray
