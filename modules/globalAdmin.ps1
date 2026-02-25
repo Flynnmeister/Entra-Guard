@@ -503,5 +503,5 @@ $findings | Format-Table CISControl, Status, Title -AutoSize
 
 
 
-Connect-MgGraph -Scopes "RoleManagement.Read.All","Directory.Read.All","UserAuthenticationMethod.Read.All","RoleManagementPolicy.Read.Directory" -TenantId "0f7c66dd-58b8-443f-98b6-f6086afd779a" -Environment Global -UseDeviceAuthentication
+#Connect-MgGraph -Scopes "RoleManagement.Read.All","Directory.Read.All","UserAuthenticationMethod.Read.All","RoleManagementPolicy.Read.Directory" -TenantId "0f7c66dd-58b8-443f-98b6-f6086afd779a" -Environment Global -UseDeviceAuthentication
 
