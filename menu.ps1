@@ -11,6 +11,7 @@ $root = $PSScriptRoot
 
 . "$root\modules\globalAdmin.ps1"
 . "$root\modules\appCredentials.ps1"
+. "$root\modules\stale-accounts.ps1"
 # . "$root\modules\authentication.ps1"
 # . "$root\modules\conditionalAccess.ps1"
 
@@ -94,6 +95,7 @@ function Show-ModulesMenu {
         Write-Host "  ======================================================" -ForegroundColor Cyan
         Write-Host "  [1] Global Admin Role Assignments  (CIS 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4)"
         Write-Host "  [2] App Credential Exposure        (CIS 5.1.2.2, 5.1.5.1, 5.1.5.2, 9.1.10, 9.1.11)"
+        Write-Host "  [3] Stale Account Detection        (CIS 5.3.2, 5.3.3)"
         Write-Host "  [A] Run All Modules"
         Write-Host "  [B] Back"
         Write-Host "  [Q] Quit"
@@ -113,6 +115,13 @@ function Show-ModulesMenu {
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
             }
+
+            '3' {
+                $findings = @(Invoke-StaleAccountsAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            
             'A' {
                 $findings = @(
                     Invoke-GlobalAdminAssessment
