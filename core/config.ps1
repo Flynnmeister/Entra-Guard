@@ -10,6 +10,7 @@ $global:ToolkitConfig = @{
         "UserAuthenticationMethod.Read.All"
         "RoleManagementPolicy.Read.Directory"
         "Application.Read.All"
+        "AuditLog.Read.All"
         "Policy.Read.All"
     )
 }

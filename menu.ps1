@@ -8,11 +8,15 @@ $root = $PSScriptRoot
 
 . "$root\core\config.ps1"
 . "$root\core\reporting-helpers.ps1"
+. "$root\modules\global-admin.ps1"
+. "$root\modules\app-credentials.ps1"
+. "$root\modules\stale-accounts.ps1"
+. "$root\modules\over-permissioned-groups.ps1"
+. "$root\modules\tenant-security-posture.ps1"
+. "$root\modules\guest-access.ps1"
+. "$root\modules\access-reviews.ps1"
+. "$root\modules\password-auth-posture.ps1"
 
-. "$root\modules\globalAdmin.ps1"
-. "$root\modules\appCredentials.ps1"
-# . "$root\modules\authentication.ps1"
-# . "$root\modules\conditionalAccess.ps1"
 
 #region --- BANNER ---
 function Show-EntraGuardBanner {
@@ -92,8 +96,14 @@ function Show-ModulesMenu {
         Write-Host ""
         Write-Host "  EntraGuard — Module Selection" -ForegroundColor Cyan
         Write-Host "  ======================================================" -ForegroundColor Cyan
-        Write-Host "  [1] Global Admin Role Assignments  (CIS 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4)"
-        Write-Host "  [2] App Credential Exposure        (CIS 5.1.2.2, 5.1.5.1, 5.1.5.2, 9.1.10, 9.1.11)"
+        Write-Host "  [1] Global Admin Role Assignments      (CIS 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4)"
+        Write-Host "  [2] App Credential Exposure            (CIS 5.1.2.2, 5.1.5.1, 5.1.5.2, 9.1.10, 9.1.11)"
+        Write-Host "  [3] Stale Account Detection            (CIS 5.3.2, 5.3.3)"
+        Write-Host "  [4] Over-Permissioned Groups & Roles   (CIS 1.2.1, 5.3.1, 5.3.3, 5.3.4)"
+        Write-Host "  [5] Tenant Security Posture            (CIS 5.1.2.3–5.1.2.6)"
+        Write-Host "  [6] Guest & External Access Risk       (CIS 5.1.6.x, 5.3.2, 7.2.x, 9.1.1–9.1.3)"
+        Write-Host "  [7] Access Reviews                     (CIS 5.3.2, 5.3.3)"
+        Write-Host "  [8] Auth / MFA / Password Posture      (CIS 1.3.1, 5.2.3.5, 5.2.3.6, 5.2.4.1)"
         Write-Host "  [A] Run All Modules"
         Write-Host "  [B] Back"
         Write-Host "  [Q] Quit"
@@ -113,13 +123,71 @@ function Show-ModulesMenu {
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
             }
+            '3' {
+                $findings = @(Invoke-StaleAccountsAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '4' {
+                $findings = @(Invoke-OverPermissionedGroupsAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '5' {
+                $findings = @(Invoke-TenantSecurityPostureAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '6' {
+                $findings = @(Invoke-GuestAccessAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '7' {
+                $findings = @(Invoke-AccessReviewsAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '8' {
+                $findings = @(Invoke-PasswordAuthPostureAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
             'A' {
-                $findings = @(
-                    Invoke-GlobalAdminAssessment
-                    Invoke-AppCredentialAssessment
-                    # Invoke-AuthenticationAssessment
-                    # Invoke-ConditionalAccessAssessment
-                )
+                $findings = @()
+
+                if (Get-Command Invoke-GlobalAdminAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-GlobalAdminAssessment
+                } else { Write-Host "[!] Invoke-GlobalAdminAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-AppCredentialAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-AppCredentialAssessment
+                } else { Write-Host "[!] Invoke-AppCredentialAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-StaleAccountsAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-StaleAccountsAssessment
+                } else { Write-Host "[!] Invoke-StaleAccountsAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-OverPermissionedGroupsAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-OverPermissionedGroupsAssessment
+                } else { Write-Host "[!] Invoke-OverPermissionedGroupsAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-TenantSecurityPostureAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-TenantSecurityPostureAssessment
+                } else { Write-Host "[!] Invoke-TenantSecurityPostureAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-GuestAccessAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-GuestAccessAssessment
+                } else { Write-Host "[!] Invoke-GuestAccessAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-AccessReviewsAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-AccessReviewsAssessment
+                } else { Write-Host "[!] Invoke-AccessReviewsAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-PasswordAuthPostureAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-PasswordAuthPostureAssessment
+                } else { Write-Host "[!] Invoke-PasswordAuthPostureAssessment not found - skipping." -ForegroundColor Red }
+
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
             }
