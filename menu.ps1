@@ -16,6 +16,8 @@ $root = $PSScriptRoot
 . "$root\modules\guest-access.ps1"
 . "$root\modules\access-reviews.ps1"
 . "$root\modules\password-auth-posture.ps1"
+. "$root\modules\pim.ps1"
+. "$root\modules\device-trust.ps1"
 
 
 #region --- BANNER ---
@@ -104,6 +106,8 @@ function Show-ModulesMenu {
         Write-Host "  [6] Guest & External Access Risk       (CIS 5.1.6.x, 5.3.2, 7.2.x, 9.1.1–9.1.3)"
         Write-Host "  [7] Access Reviews                     (CIS 5.3.2, 5.3.3)"
         Write-Host "  [8] Auth / MFA / Password Posture      (CIS 1.3.1, 5.2.3.5, 5.2.3.6, 5.2.4.1)"
+        Write-Host "  [9] Privileged Identity Management     (CIS 5.3.1, 5.3.4, 5.3.5)"
+        Write-Host "  [10] Devices & Endpoint Trust          (CIS 4.1, 4.2, 5.2.2.9, 5.2.2.10)"
         Write-Host "  [A] Run All Modules"
         Write-Host "  [B] Back"
         Write-Host "  [Q] Quit"
@@ -153,6 +157,16 @@ function Show-ModulesMenu {
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
             }
+            '9' {
+                $findings = @(Invoke-PIMAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '10' {
+                $findings = @(Invoke-DeviceTrustAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
             'A' {
                 $findings = @()
 
@@ -187,6 +201,14 @@ function Show-ModulesMenu {
                 if (Get-Command Invoke-PasswordAuthPostureAssessment -ErrorAction SilentlyContinue) {
                     $findings += Invoke-PasswordAuthPostureAssessment
                 } else { Write-Host "[!] Invoke-PasswordAuthPostureAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-PIMAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-PIMAssessment
+                } else { Write-Host "[!] Invoke-PIMAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-DeviceTrustAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-DeviceTrustAssessment
+                } else { Write-Host "[!] Invoke-DeviceTrustAssessment not found - skipping." -ForegroundColor Red }
 
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
