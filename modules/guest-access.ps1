@@ -9,7 +9,7 @@
 function Invoke-GuestAccessAssessment {
     Write-Host "`n============================================" -ForegroundColor Yellow
     Write-Host "  MODULE: Guest & External User Access Risk"    -ForegroundColor Yellow
-    Write-Host "  CIS Controls: 5.1.6.x | 5.3.2 | 7.2.x | 9.1.x" -ForegroundColor Yellow
+    Write-Host "  CIS Controls: 5.1.6.2 | 5.3.2 | 7.2.7 | 9.1.1-9.1.3" -ForegroundColor Yellow
     Write-Host "============================================`n"  -ForegroundColor Yellow
 
     $allFindings = @()
