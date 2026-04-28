@@ -1,5 +1,5 @@
 # menu.ps1
-# EntraGuard Toolkit — CLI entry point
+# EntraGuard Toolkit - CLI entry point
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,6 +18,9 @@ $root = $PSScriptRoot
 . "$root\modules\password-auth-posture.ps1"
 . "$root\modules\pim.ps1"
 . "$root\modules\device-trust.ps1"
+. "$root\modules\custom-admin-roles.ps1"
+. "$root\modules\audit-log-config.ps1"
+
 
 
 #region --- BANNER ---
@@ -70,9 +73,14 @@ function Invoke-ToolkitConnect {
     }
 
     Write-Host "[+] Connected as $($ctx.Account) to tenant $($ctx.TenantId)" -ForegroundColor Green
+    Write-Host "[*] Note: Module 11 requires a separate Az session." -ForegroundColor DarkGray
+    Write-Host "[*] Run: Connect-AzAccount -Tenant '$($global:ToolkitConfig.TenantId)' -Environment '$($global:ToolkitConfig.AzConnection.Environment)'" -ForegroundColor DarkGray
+    Write-Host "[*] Note: Module 12 requires a separate Exchange Online session." -ForegroundColor DarkGray
+    Write-Host "[*] Run: Connect-ExchangeOnline -Organization '$($global:ToolkitConfig.ExchangeOnline.Organization)'" -ForegroundColor DarkGray
     return $true
 }
 #endregion
+
 
 #region --- EXPORT ---
 function Export-Findings {
@@ -91,26 +99,29 @@ function Export-Findings {
 }
 #endregion
 
+
 #region --- MODULES MENU ---
 function Show-ModulesMenu {
     while ($true) {
         Clear-Host
         Write-Host ""
-        Write-Host "  EntraGuard — Module Selection" -ForegroundColor Cyan
+        Write-Host "  EntraGuard - Module Selection" -ForegroundColor Cyan
         Write-Host "  ======================================================" -ForegroundColor Cyan
-        Write-Host "  [1] Global Admin Role Assignments      (CIS 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4)"
-        Write-Host "  [2] App Credential Exposure            (CIS 5.1.2.2, 5.1.5.1, 5.1.5.2, 9.1.10, 9.1.11)"
-        Write-Host "  [3] Stale Account Detection            (CIS 5.3.2, 5.3.3)"
-        Write-Host "  [4] Over-Permissioned Groups & Roles   (CIS 1.2.1, 5.3.1, 5.3.3, 5.3.4)"
-        Write-Host "  [5] Tenant Security Posture            (CIS 5.1.2.3–5.1.2.6)"
-        Write-Host "  [6] Guest & External Access Risk       (CIS 5.1.6.x, 5.3.2, 7.2.x, 9.1.1–9.1.3)"
-        Write-Host "  [7] Access Reviews                     (CIS 5.3.2, 5.3.3)"
-        Write-Host "  [8] Auth / MFA / Password Posture      (CIS 1.3.1, 5.2.3.5, 5.2.3.6, 5.2.4.1)"
-        Write-Host "  [9] Privileged Identity Management     (CIS 5.3.1, 5.3.4, 5.3.5)"
-        Write-Host "  [10] Devices & Endpoint Trust          (CIS 4.1, 4.2, 5.2.2.9, 5.2.2.10)"
-        Write-Host "  [A] Run All Modules"
-        Write-Host "  [B] Back"
-        Write-Host "  [Q] Quit"
+        Write-Host "  [1]  Global Admin Role Assignments      (CIS 1.1.1, 1.1.2, 1.1.3, 5.2.2.1, 5.3.4)"
+        Write-Host "  [2]  App Credential Exposure            (CIS 5.1.2.2, 5.1.5.1, 5.1.5.2, 9.1.10, 9.1.11)"
+        Write-Host "  [3]  Stale Account Detection            (CIS 5.3.2, 5.3.3)"
+        Write-Host "  [4]  Over-Permissioned Groups and Roles (CIS 1.2.1, 5.3.1, 5.3.3, 5.3.4)"
+        Write-Host "  [5]  Tenant Security Posture            (CIS 5.1.2.3 - 5.1.2.6)"
+        Write-Host "  [6]  Guest and External Access Risk     (CIS 5.1.6.x, 5.3.2, 7.2.x, 9.1.1 - 9.1.3)"
+        Write-Host "  [7]  Access Reviews                     (CIS 5.3.2, 5.3.3)"
+        Write-Host "  [8]  Auth / MFA / Password Posture      (CIS 1.3.1, 5.2.3.5, 5.2.3.6, 5.2.4.1)"
+        Write-Host "  [9]  Privileged Identity Management     (CIS 5.3.1, 5.3.4, 5.3.5)"
+        Write-Host "  [10] Devices and Endpoint Trust         (CIS 4.1, 4.2, 5.2.2.9, 5.2.2.10)"
+        Write-Host "  [11] Custom Subscription Admin Roles    (CIS 5.23)     * Requires Connect-AzAccount" -ForegroundColor Gray
+        Write-Host "  [12] Audit Log Configuration            (CIS 3.1.1)    * Requires Connect-ExchangeOnline" -ForegroundColor Gray
+        Write-Host "  [A]  Run All Modules"
+        Write-Host "  [B]  Back"
+        Write-Host "  [Q]  Quit"
         Write-Host "  ======================================================" -ForegroundColor Cyan
         Write-Host ""
 
@@ -167,6 +178,16 @@ function Show-ModulesMenu {
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
             }
+            '11' {
+                $findings = @(Invoke-CustomAdminRolesAssessment)
+                if ($findings.Count -gt 0) { Export-Findings -Findings $findings }
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '12' {
+                $findings = @(Invoke-AuditLogConfigAssessment)
+                if ($findings.Count -gt 0) { Export-Findings -Findings $findings }
+                Read-Host "`n  Press Enter to return to menu"
+            }
             'A' {
                 $findings = @()
 
@@ -210,6 +231,14 @@ function Show-ModulesMenu {
                     $findings += Invoke-DeviceTrustAssessment
                 } else { Write-Host "[!] Invoke-DeviceTrustAssessment not found - skipping." -ForegroundColor Red }
 
+                if (Get-Command Invoke-CustomAdminRolesAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-CustomAdminRolesAssessment
+                } else { Write-Host "[!] Invoke-CustomAdminRolesAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-AuditLogConfigAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-AuditLogConfigAssessment
+                } else { Write-Host "[!] Invoke-AuditLogConfigAssessment not found - skipping." -ForegroundColor Red }
+
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"
             }
@@ -227,6 +256,7 @@ function Show-ModulesMenu {
     }
 }
 #endregion
+
 
 #region --- MAIN MENU ---
 function Show-MainMenu {
@@ -255,6 +285,7 @@ function Show-MainMenu {
     }
 }
 #endregion
+
 
 # Entry point
 Show-MainMenu
