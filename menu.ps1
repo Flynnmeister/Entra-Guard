@@ -20,6 +20,10 @@ $root = $PSScriptRoot
 . "$root\modules\device-trust.ps1"
 . "$root\modules\custom-admin-roles.ps1"
 . "$root\modules\audit-log-config.ps1"
+. "$root\modules\mfa-registration-gap.ps1"
+. "$root\modules\disabled-user-permissions.ps1" 
+. "$root\modules\subscription-owner-review.ps1"
+
 
 
 
@@ -73,7 +77,7 @@ function Invoke-ToolkitConnect {
     }
 
     Write-Host "[+] Connected as $($ctx.Account) to tenant $($ctx.TenantId)" -ForegroundColor Green
-    Write-Host "[*] Note: Module 11 requires a separate Az session." -ForegroundColor DarkGray
+    Write-Host "[*] Note: Modules 11, 14, and 15 require a separate Az session." -ForegroundColor DarkGray
     Write-Host "[*] Run: Connect-AzAccount -Tenant '$($global:ToolkitConfig.TenantId)' -Environment '$($global:ToolkitConfig.AzConnection.Environment)'" -ForegroundColor DarkGray
     Write-Host "[*] Note: Module 12 requires a separate Exchange Online session." -ForegroundColor DarkGray
     Write-Host "[*] Run: Connect-ExchangeOnline -Organization '$($global:ToolkitConfig.ExchangeOnline.Organization)'" -ForegroundColor DarkGray
@@ -112,13 +116,16 @@ function Show-ModulesMenu {
         Write-Host "  [3]  Stale Account Detection            (CIS 5.3.2, 5.3.3)"
         Write-Host "  [4]  Over-Permissioned Groups and Roles (CIS 1.2.1, 5.3.1, 5.3.3, 5.3.4)"
         Write-Host "  [5]  Tenant Security Posture            (CIS 5.1.2.3 - 5.1.2.6)"
-        Write-Host "  [6]  Guest and External Access Risk     (CIS 5.1.6.x, 5.3.2, 7.2.x, 9.1.1 - 9.1.3)"
+        Write-Host "  [6]  Guest and External Access Risk     (CIS 5.1.6, 5.3.2, 7.2.x, 9.1.1 - 9.1.3)"
         Write-Host "  [7]  Access Reviews                     (CIS 5.3.2, 5.3.3)"
         Write-Host "  [8]  Auth / MFA / Password Posture      (CIS 1.3.1, 5.2.3.5, 5.2.3.6, 5.2.4.1)"
         Write-Host "  [9]  Privileged Identity Management     (CIS 5.3.1, 5.3.4, 5.3.5)"
         Write-Host "  [10] Devices and Endpoint Trust         (CIS 4.1, 4.2, 5.2.2.9, 5.2.2.10)"
         Write-Host "  [11] Custom Subscription Admin Roles    (CIS 5.23)     * Requires Connect-AzAccount" -ForegroundColor Gray
         Write-Host "  [12] Audit Log Configuration            (CIS 3.1.1)    * Requires Connect-ExchangeOnline" -ForegroundColor Gray
+        Write-Host "  [13] MFA Registration Gap               (CIS 5.2.3.4, 5.2.2.1)"
+        Write-Host "  [14] Disabled User Permissions          (CIS 5.3.5)    * Requires Connect-AzAccount" -ForegroundColor Gray
+        Write-Host "  [15] Subscription Owner Review          (CIS 5.2.7)    * Requires Connect-AzAccount" -ForegroundColor Gray
         Write-Host "  [A]  Run All Modules"
         Write-Host "  [B]  Back"
         Write-Host "  [Q]  Quit"
@@ -188,6 +195,21 @@ function Show-ModulesMenu {
                 if ($findings.Count -gt 0) { Export-Findings -Findings $findings }
                 Read-Host "`n  Press Enter to return to menu"
             }
+            '13' {
+                $findings = @(Invoke-MfaRegistrationGapAssessment)
+                Export-Findings -Findings $findings
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '14' {
+                $findings = @(Invoke-DisabledUserPermissionsAssessment)
+                if ($findings.Count -gt 0) { Export-Findings -Findings $findings }
+                Read-Host "`n  Press Enter to return to menu"
+            }
+            '15' {
+                $findings = @(Invoke-SubscriptionOwnerReviewAssessment)
+                if ($findings.Count -gt 0) { Export-Findings -Findings $findings }
+                Read-Host "`n  Press Enter to return to menu"
+            }
             'A' {
                 $findings = @()
 
@@ -238,6 +260,18 @@ function Show-ModulesMenu {
                 if (Get-Command Invoke-AuditLogConfigAssessment -ErrorAction SilentlyContinue) {
                     $findings += Invoke-AuditLogConfigAssessment
                 } else { Write-Host "[!] Invoke-AuditLogConfigAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-MfaRegistrationGapAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-MfaRegistrationGapAssessment
+                } else { Write-Host "[!] Invoke-MfaRegistrationGapAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-DisabledUserPermissionsAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-DisabledUserPermissionsAssessment
+                } else { Write-Host "[!] Invoke-DisabledUserPermissionsAssessment not found - skipping." -ForegroundColor Red }
+
+                if (Get-Command Invoke-SubscriptionOwnerReviewAssessment -ErrorAction SilentlyContinue) {
+                    $findings += Invoke-SubscriptionOwnerReviewAssessment
+                } else { Write-Host "[!] Invoke-SubscriptionOwnerReviewAssessment not found - skipping." -ForegroundColor Red }
 
                 Export-Findings -Findings $findings
                 Read-Host "`n  Press Enter to return to menu"

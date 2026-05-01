@@ -1,213 +1,239 @@
 # modules/mfa-registration-gap.ps1
-# CIS 5.2.3.4 - Ensure MFA registration is required and completed for all users
-# CIS 5.2.2.1 - Ensure MFA is enabled for all users in administrative roles (corroborating)
-# Never call Connect-MgGraph inside a module - that lives in Start-Assessment.ps1 only.
+# CIS 5.2.3.4 / 5.2.2.1 - Ensure MFA is registered for all users, especially privileged accounts
 
-. "$PSScriptRoot\..\core\config.ps1"
-. "$PSScriptRoot\..\core\reporting-helpers.ps1"
 
-# --------------------------------------------------------------------
-# Test-CIS5234-UnregisteredAdmins
-# Emits one Critical Fail finding per admin (IsAdmin=True) who has not
-# registered any MFA method. Admins are flagged regardless of license
-# status because unlicensed admin accounts can still authenticate.
-# --------------------------------------------------------------------
+
+
+#region --- HELPER: Get-PrivilegedRoleMembers ---
+function Get-PrivilegedRoleMembers {
+    $privilegedRoleNames = @(
+        "Global Administrator",
+        "Privileged Role Administrator",
+        "User Administrator",
+        "SharePoint Administrator",
+        "Exchange Administrator",
+        "Hybrid Identity Administrator",
+        "Application Administrator",
+        "Cloud Application Administrator",
+        "Conditional Access Administrator",
+        "Security Administrator",
+        "Billing Administrator"
+    )
+
+    $privilegedIds = @{}
+
+    foreach ($roleName in $privilegedRoleNames) {
+        $roleDef = Get-MgDirectoryRoleTemplate -All | Where-Object { $_.DisplayName -eq $roleName }
+        if (-not $roleDef) { continue }
+
+        try {
+            $activeRole = Get-MgDirectoryRole -Filter "displayName eq '$roleName'" -ErrorAction SilentlyContinue
+            if (-not $activeRole) { continue }
+            $members = Get-MgDirectoryRoleMember -DirectoryRoleId $activeRole.Id -All -ErrorAction SilentlyContinue
+            foreach ($m in $members) {
+                $privilegedIds[$m.Id] = $roleName
+            }
+        }
+        catch { continue }
+    }
+
+    return $privilegedIds
+}
+#endregion
+
+
+#region --- TEST: Test-CIS5234-UnregisteredAdmins ---
 function Test-CIS5234-UnregisteredAdmins {
     param(
         [Parameter(Mandatory=$true)] $RegistrationDetails,
         [Parameter(Mandatory=$true)] $UserLookup
     )
 
-    $findings = @()
-    $unregisteredAdmins = @($RegistrationDetails | Where-Object {
-        $_.IsMfaRegistered -eq $false -and $_.IsAdmin -eq $true
-    })
+    Write-Host "  [*] Checking privileged accounts for MFA registration..." -ForegroundColor Cyan
 
-    Write-Host "  [*] Found $($unregisteredAdmins.Count) unregistered admin account(s)." -ForegroundColor Cyan
+    $privilegedIds = Get-PrivilegedRoleMembers
+    $findings      = @()
 
-    foreach ($admin in $unregisteredAdmins) {
-        $userObj       = $UserLookup[$admin.Id]
-        $licenseStatus = if ($userObj -and $userObj.AssignedLicenses.Count -gt 0) { "Licensed ($($userObj.AssignedLicenses.Count))" } else { "Unlicensed" }
-        $enabledStatus = if ($userObj -and $userObj.AccountEnabled) { "Enabled" } else { "Disabled" }
-        $methodsList   = if ($admin.MethodsRegistered.Count -eq 0) { "None" } else { ($admin.MethodsRegistered -join ", ") }
+    foreach ($reg in $RegistrationDetails) {
+        if (-not $privilegedIds.ContainsKey($reg.Id)) { continue }
 
-        $detail = "Admin '$($admin.UserPrincipalName)' holds a privileged role but has not registered any MFA methods. " +
-                  "Conditional Access MFA enforcement provides no protection for this account because there is no method to challenge with. " +
-                  "An attacker with valid credentials would bypass MFA on first sign-in and could complete registration themselves."
+        $user     = $UserLookup[$reg.Id]
+        $upn      = if ($user) { $user.UserPrincipalName } else { $reg.UserPrincipalName }
+        $roleName = $privilegedIds[$reg.Id]
+        $enabled  = if ($user) { $user.AccountEnabled } else { $true }
 
-        $evidence = "DisplayName: $($admin.UserDisplayName) | " +
-                    "UPN: $($admin.UserPrincipalName) | " +
-                    "ObjectId: $($admin.Id) | " +
-                    "IsAdmin: True | " +
-                    "IsMfaRegistered: False | " +
-                    "IsMfaCapable: $($admin.IsMfaCapable) | " +
-                    "UserType: $($admin.UserType) | " +
-                    "AccountStatus: $enabledStatus | " +
-                    "LicenseStatus: $licenseStatus | " +
-                    "MethodsRegistered: $methodsList"
+        if (-not $enabled) { continue }
 
-        $remediation = "Direct the user to https://aka.ms/mfasetup to register an authentication method. " +
-                       "For break-glass or automation accounts, document the exclusion rationale in the tenant's privileged access policy and consider replacing with a managed identity or workload identity where possible. " +
-                       "Verify completion with: Get-MgReportAuthenticationMethodUserRegistrationDetail -UserRegistrationDetailsId '$($admin.Id)'"
+        $isMfaRegistered = $reg.IsMfaRegistered
 
+        if ($isMfaRegistered) {
+            $findings += New-FindingObject `
+                -CISControl  "5.2.2.1" `
+                -CISLevel    "L1" `
+                -Title       "Privileged account has MFA registered: $upn" `
+                -Status      "Pass" `
+                -Severity    "High" `
+                -Module      "MfaRegistrationGap" `
+                -Detail      "Privileged user '$upn' (role: $roleName) has at least one MFA method registered, satisfying CIS 5.2.2.1." `
+                -Evidence    "UserId: $($reg.Id) | UPN: $upn | Role: $roleName | IsMfaRegistered: $isMfaRegistered | DefaultMfaMethod: $($reg.DefaultMfaMethod)" `
+                -Remediation "No action required."
+        }
+        else {
+            $findings += New-FindingObject `
+                -CISControl  "5.2.2.1" `
+                -CISLevel    "L1" `
+                -Title       "Privileged account has no MFA method registered: $upn" `
+                -Status      "Fail" `
+                -Severity    "High" `
+                -Module      "MfaRegistrationGap" `
+                -Detail      "Privileged user '$upn' (role: $roleName) has no MFA method registered. A compromised password alone grants full administrative access to this account." `
+                -Evidence    "UserId: $($reg.Id) | UPN: $upn | Role: $roleName | IsMfaRegistered: $isMfaRegistered" `
+                -Remediation "Require the user to register MFA at https://aka.ms/mfasetup. Enforce via Conditional Access or per-user MFA. Consider blocking sign-in until registration is complete."
+        }
+    }
+
+    if ($findings.Count -eq 0) {
         $findings += New-FindingObject `
-            -CISControl "5.2.3.4" `
-            -CISLevel "L1" `
-            -Title "Privileged account has not registered MFA methods" `
-            -Status "Fail" `
-            -Severity "Critical" `
-            -Module "MfaRegistrationGap" `
-            -Detail $detail `
-            -Evidence $evidence `
-            -Remediation $remediation
+            -CISControl  "5.2.2.1" `
+            -CISLevel    "L1" `
+            -Title       "No active privileged users found in registration report" `
+            -Status      "Warning" `
+            -Severity    "High" `
+            -Module      "MfaRegistrationGap" `
+            -Detail      "No active privileged role members were matched in the authentication registration report. This may indicate the report is incomplete or privileged roles are empty." `
+            -Evidence    "RegistrationRecords: $($RegistrationDetails.Count) | PrivilegedIdsFound: $($privilegedIds.Count)" `
+            -Remediation "Verify the assessment account has UserAuthenticationMethod.Read.All and RoleManagement.Read.Directory permissions."
     }
 
     return $findings
 }
+#endregion
 
-# --------------------------------------------------------------------
-# Test-CIS5234-TenantCoverage
-# Emits a single finding for tenant-wide MFA registration coverage.
-# Denominator is licensed + enabled users only (excludes sync placeholders,
-# decommissioned accounts, and unlicensed shells). Thresholds:
-#   Pass   = 100%
-#   Warning = 95-99%
-#   Fail   = below 95%
-# --------------------------------------------------------------------
+
+#region --- TEST: Test-CIS5234-TenantCoverage ---
 function Test-CIS5234-TenantCoverage {
     param(
         [Parameter(Mandatory=$true)] $RegistrationDetails,
         [Parameter(Mandatory=$true)] $UserLookup
     )
 
-    $inScopeUsers = @()
-    foreach ($r in $RegistrationDetails) {
-        $u = $UserLookup[$r.Id]
-        if ($u -and $u.AccountEnabled -eq $true -and $u.AssignedLicenses.Count -gt 0) {
-            $inScopeUsers += $r
-        }
+    Write-Host "  [*] Calculating tenant-wide MFA registration coverage..." -ForegroundColor Cyan
+
+    $enabledUsers  = $RegistrationDetails | Where-Object {
+        $u = $UserLookup[$_.Id]
+        $u -and $u.AccountEnabled -and $u.AssignedLicenses.Count -gt 0
     }
 
-    $totalInScope            = $inScopeUsers.Count
-    $registeredInScope       = @($inScopeUsers | Where-Object { $_.IsMfaRegistered -eq $true }).Count
-    $unregisteredInScopeList = @($inScopeUsers | Where-Object { $_.IsMfaRegistered -eq $false })
+    $total      = $enabledUsers.Count
+    $registered = ($enabledUsers | Where-Object { $_.IsMfaRegistered }).Count
 
-    if ($totalInScope -eq 0) {
-        $status   = "Warning"
-        $severity = "Medium"
-        $detail   = "No licensed and enabled users were found in the tenant. Registration coverage cannot be calculated. This may indicate a sandbox or unconfigured tenant."
-        $evidence = "Total licensed + enabled users: 0"
+    if ($total -eq 0) {
+        return New-FindingObject `
+            -CISControl  "5.2.3.4" `
+            -CISLevel    "L1" `
+            -Title       "No licensed enabled users found for MFA coverage calculation" `
+            -Status      "Warning" `
+            -Severity    "High" `
+            -Module      "MfaRegistrationGap" `
+            -Detail      "No enabled, licensed users were found in the registration report. Coverage percentage could not be calculated." `
+            -Evidence    "TotalRegistrationRecords: $($RegistrationDetails.Count)" `
+            -Remediation "Verify the assessment account has UserAuthenticationMethod.Read.All and User.Read.All permissions."
     }
-    else {
-        $coveragePct = [math]::Round(($registeredInScope / $totalInScope) * 100, 2)
 
-        if ($coveragePct -ge 100) {
-            $status   = "Pass"
-            $severity = "Low"
-        }
-        elseif ($coveragePct -ge 95) {
-            $status   = "Warning"
-            $severity = "Medium"
-        }
-        else {
-            $status   = "Fail"
-            $severity = "High"
-        }
+    $coveragePct = [math]::Round(($registered / $total) * 100, 1)
+    $unregistered = $total - $registered
 
-        $detail = "$registeredInScope of $totalInScope licensed and enabled users have registered MFA methods. " +
-                  "Tenant-wide coverage is $coveragePct percent. " +
-                  "Thresholds: Pass at 100 percent, Warning at 95 to 99 percent, Fail below 95 percent. " +
-                  "Disabled accounts and unlicensed accounts are excluded from this metric to avoid noise from sync placeholders and decommissioned users; admin accounts in those categories are still flagged separately."
+    $unregisteredList = ($enabledUsers | Where-Object { -not $_.IsMfaRegistered } | ForEach-Object {
+        $u = $UserLookup[$_.Id]
+        if ($u) { $u.UserPrincipalName } else { $_.UserPrincipalName }
+    }) -join " | "
 
-        if ($unregisteredInScopeList.Count -eq 0) {
-            $evidence = "Total in scope: $totalInScope | Registered: $registeredInScope | Unregistered: 0"
-        }
-        else {
-            $upnList  = ($unregisteredInScopeList | ForEach-Object { $_.UserPrincipalName }) -join ", "
-            $evidence = "Total in scope: $totalInScope | Registered: $registeredInScope | Unregistered: $($unregisteredInScopeList.Count) | Unregistered UPNs: $upnList"
-        }
+    if ($coveragePct -ge 100) {
+        return New-FindingObject `
+            -CISControl  "5.2.3.4" `
+            -CISLevel    "L1" `
+            -Title       "All licensed users have MFA registered (100% coverage)" `
+            -Status      "Pass" `
+            -Severity    "High" `
+            -Module      "MfaRegistrationGap" `
+            -Detail      "All $total licensed, enabled users have at least one MFA method registered. Tenant MFA coverage is 100%." `
+            -Evidence    "TotalLicensedEnabledUsers: $total | MfaRegistered: $registered | CoveragePct: $coveragePct%" `
+            -Remediation "No action required. Monitor coverage as new users are onboarded."
     }
 
     return New-FindingObject `
-        -CISControl "5.2.3.4" `
-        -CISLevel "L1" `
-        -Title "Tenant-wide MFA registration coverage" `
-        -Status $status `
-        -Severity $severity `
-        -Module "MfaRegistrationGap" `
-        -Detail $detail `
-        -Evidence $evidence `
-        -Remediation "Deploy a Microsoft Authenticator registration campaign or a Conditional Access policy with the grant control 'Register security information' to drive registration. Track this finding until coverage reaches 100 percent. Reference: https://learn.microsoft.com/entra/identity/authentication/how-to-mfa-registration-campaign"
+        -CISControl  "5.2.3.4" `
+        -CISLevel    "L1" `
+        -Title       "MFA registration gap detected: $unregistered of $total licensed users unregistered ($coveragePct% coverage)" `
+        -Status      "Fail" `
+        -Severity    "High" `
+        -Module      "MfaRegistrationGap" `
+        -Detail      "$unregistered licensed, enabled user(s) have no MFA method registered. Tenant MFA coverage is $coveragePct%. Unregistered accounts are vulnerable to credential-based attacks." `
+        -Evidence    "TotalLicensedEnabledUsers: $total | MfaRegistered: $registered | Unregistered: $unregistered | CoveragePct: $coveragePct% | UnregisteredUsers: $unregisteredList" `
+        -Remediation "Require MFA registration via Conditional Access. Use the Authentication Methods Registration Campaign (Entra ID > Protection > Authentication Methods > Registration Campaign) to prompt unregistered users on next sign-in."
 }
+#endregion
 
-# --------------------------------------------------------------------
-# Test-CIS5234-UnlicensedAdmins
-# Observability finding. Unlicensed admin accounts can still authenticate
-# and exercise privileges. Sometimes legitimate (break-glass, automation)
-# but every instance should be reviewed and documented.
-# --------------------------------------------------------------------
+
+#region --- TEST: Test-CIS5234-UnlicensedAdmins ---
 function Test-CIS5234-UnlicensedAdmins {
     param(
         [Parameter(Mandatory=$true)] $RegistrationDetails,
         [Parameter(Mandatory=$true)] $UserLookup
     )
 
-    $allAdmins        = @($RegistrationDetails | Where-Object { $_.IsAdmin -eq $true })
-    $unlicensedAdmins = @()
-    foreach ($a in $allAdmins) {
-        $u = $UserLookup[$a.Id]
-        if ($u -and $u.AssignedLicenses.Count -eq 0) {
-            $unlicensedAdmins += $a
+    Write-Host "  [*] Checking for unlicensed privileged accounts..." -ForegroundColor Cyan
+
+    $privilegedIds = Get-PrivilegedRoleMembers
+    $findings      = @()
+
+    foreach ($id in $privilegedIds.Keys) {
+        $user = $UserLookup[$id]
+        if (-not $user) { continue }
+        if (-not $user.AccountEnabled) { continue }
+
+        if ($user.AssignedLicenses.Count -eq 0) {
+            $findings += New-FindingObject `
+                -CISControl  "5.2.3.4" `
+                -CISLevel    "L1" `
+                -Title       "Privileged account has no assigned license: $($user.UserPrincipalName)" `
+                -Status      "Warning" `
+                -Severity    "Medium" `
+                -Module      "MfaRegistrationGap" `
+                -Detail      "The privileged user '$($user.UserPrincipalName)' (role: $($privilegedIds[$id])) has no assigned Microsoft 365 license. Unlicensed admin accounts may not appear in MFA registration reports and could bypass enforcement policies." `
+                -Evidence    "UserId: $id | UPN: $($user.UserPrincipalName) | Role: $($privilegedIds[$id]) | AssignedLicenses: 0" `
+                -Remediation "Assign an appropriate license to this account, or confirm it is a break-glass/emergency account with MFA enforced via an alternative mechanism (e.g., FIDO2 key, certificate)."
         }
     }
 
-    if ($unlicensedAdmins.Count -gt 0) {
-        $upnList = ($unlicensedAdmins | ForEach-Object { $_.UserPrincipalName }) -join ", "
-
-        return New-FindingObject `
-            -CISControl "5.2.3.4" `
-            -CISLevel "L1" `
-            -Title "Unlicensed accounts hold administrative roles" `
-            -Status "Warning" `
-            -Severity "Medium" `
-            -Module "MfaRegistrationGap" `
-            -Detail "$($unlicensedAdmins.Count) account(s) hold administrative roles but have no assigned licenses. Unlicensed admin accounts can still authenticate and exercise their privileges; lack of a license does not disable sign-in. This pattern is sometimes legitimate (break-glass accounts, automation, service-style admin accounts) but every unlicensed admin should be reviewed and documented." `
-            -Evidence "Unlicensed admin count: $($unlicensedAdmins.Count) | Total admins reviewed: $($allAdmins.Count) | Unlicensed admin UPNs: $upnList" `
-            -Remediation "Review each unlicensed admin account. For legitimate break-glass accounts, document the exclusion in the tenant's privileged access policy. For accounts that should not have admin privileges, remove the role assignment with Remove-MgDirectoryRoleMemberByRef. For accounts that should be active users, assign appropriate licensing."
+    if ($findings.Count -eq 0) {
+        $findings += New-FindingObject `
+            -CISControl  "5.2.3.4" `
+            -CISLevel    "L1" `
+            -Title       "All active privileged accounts have assigned licenses" `
+            -Status      "Pass" `
+            -Severity    "Medium" `
+            -Module      "MfaRegistrationGap" `
+            -Detail      "All active privileged role members have at least one assigned Microsoft 365 license. No unlicensed admin accounts detected." `
+            -Evidence    "PrivilegedAccountsChecked: $($privilegedIds.Count)" `
+            -Remediation "No action required."
     }
 
-    return New-FindingObject `
-        -CISControl "5.2.3.4" `
-        -CISLevel "L1" `
-        -Title "All administrative role holders are licensed" `
-        -Status "Pass" `
-        -Severity "Low" `
-        -Module "MfaRegistrationGap" `
-        -Detail "All accounts holding administrative roles have at least one assigned license. No unlicensed admin observability concerns." `
-        -Evidence "Total admin accounts reviewed: $($allAdmins.Count) | Unlicensed admin count: 0" `
-        -Remediation "No action required."
+    return $findings
 }
+#endregion
 
-# --------------------------------------------------------------------
-# Invoke-MfaRegistrationGapAssessment
-# Module entry point called from menu.ps1.
-# --------------------------------------------------------------------
+
+#region --- ENTRY POINT ---
 function Invoke-MfaRegistrationGapAssessment {
     Write-Host "`n============================================" -ForegroundColor Yellow
     Write-Host "  MODULE: MfaRegistrationGap"                  -ForegroundColor Yellow
-    Write-Host "  CIS Controls: 5.2.3.4 | 5.2.2.1"             -ForegroundColor Yellow
+    Write-Host "  CIS Controls: 5.2.3.4 | 5.2.2.1"            -ForegroundColor Yellow
     Write-Host "============================================`n" -ForegroundColor Yellow
 
-    # Verify Graph connection (Connect-MgGraph lives in Start-Assessment.ps1)
-    if (-not (Get-MgContext)) {
-        Write-Host "  [!] No active Microsoft Graph connection." -ForegroundColor Red
-        Write-Host "  [!] Required scopes: AuditLog.Read.All, UserAuthenticationMethod.Read.All, User.Read.All, RoleManagement.Read.Directory" -ForegroundColor Red
-        return @()
-    }
+    $connectionOk = Test-ModuleConnections -ModuleName "MfaRegistrationGap"
+    if (-not $connectionOk) { return @() }
 
-    # ----------------------------------------------------------------
-    # Pull data once, pass to every Test- helper
-    # ----------------------------------------------------------------
     Write-Host "  [*] Pulling authentication method registration report..." -ForegroundColor Cyan
     try {
         $registrationDetails = Get-MgReportAuthenticationMethodUserRegistrationDetail -All -ErrorAction Stop
@@ -230,33 +256,14 @@ function Invoke-MfaRegistrationGapAssessment {
     $userLookup = @{}
     foreach ($u in $allUsers) { $userLookup[$u.Id] = $u }
 
-    # ----------------------------------------------------------------
-    # Run all checks. Each Test- function returns either a single
-    # finding or an array of findings; array literal flattens both.
-    # ----------------------------------------------------------------
     $allFindings = @(
         Test-CIS5234-UnregisteredAdmins -RegistrationDetails $registrationDetails -UserLookup $userLookup
         Test-CIS5234-TenantCoverage     -RegistrationDetails $registrationDetails -UserLookup $userLookup
         Test-CIS5234-UnlicensedAdmins   -RegistrationDetails $registrationDetails -UserLookup $userLookup
     )
 
-    $passCount    = ($allFindings | Where-Object { $_.Status -eq "Pass"    }).Count
-    $failCount    = ($allFindings | Where-Object { $_.Status -eq "Fail"    }).Count
-    $warningCount = ($allFindings | Where-Object { $_.Status -eq "Warning" }).Count
-
-    Write-Host "`n--- Assessment Summary ---" -ForegroundColor Yellow
-    foreach ($finding in $allFindings) {
-        $color = switch ($finding.Status) {
-            "Pass"    { "Green"  }
-            "Fail"    { "Red"    }
-            "Warning" { "Yellow" }
-            default   { "White"  }
-        }
-        Write-Host "  [$($finding.Status.ToUpper().PadRight(7))] CIS $($finding.CISControl) — $($finding.Title)" -ForegroundColor $color
-    }
-
-    Write-Host "`n  Results: $passCount Pass | $failCount Fail | $warningCount Warning" -ForegroundColor Cyan
-    Write-Host "[*] MfaRegistrationGap module complete.`n" -ForegroundColor Cyan
+    Write-ModuleSummary -Findings $allFindings -ModuleLabel "MfaRegistrationGap"
 
     return $allFindings
 }
+#endregion
