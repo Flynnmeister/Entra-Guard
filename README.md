@@ -14,7 +14,8 @@ Each module produces Pass/Fail/Warning findings with severity ratings, mapped CI
 
 ### Dependencies
 
-- PowerShell 7.2 or later — [Download here](https://github.com/PowerShell/PowerShell/releases)
+- PowerShell 5.1 or later (PowerShell 7.2+ recommended) — [Download here](https://github.com/PowerShell/PowerShell/releases)
+- If using PowerShell 5.1: .NET Framework 4.7.2 or later is also required
 - A Microsoft Entra ID account with **Global Reader** role (or the individual Graph permissions listed below)
 - For Azure modules (11, 14, 15): **Reader** role on the target Azure subscription(s)
 - The following PowerShell modules must be installed:
