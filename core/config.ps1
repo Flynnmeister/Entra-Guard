@@ -10,7 +10,7 @@ if ($global:ToolkitConfig) { return }
 $global:ToolkitConfig = @{
 
 
-    TenantId    = "0f7c66dd-58b8-443f-98b6-f6086afd779a"
+    TenantId    = ""
     Environment = "Global"
     ReportPath  = "$PSScriptRoot\..\reports"
 
@@ -86,7 +86,7 @@ $global:ToolkitConfig = @{
         # Exchange Online
         "audit-log-config"            = @("ExchangeOnline")
 
-        # New modules (Sprint 2)
+        # New modules
         "MfaRegistrationGap"          = @("MgGraph")
         "DisabledUserPermissions"     = @("MgGraph", "Az")
         "SubscriptionOwnerReview"     = @("Az")
