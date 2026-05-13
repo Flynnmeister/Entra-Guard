@@ -116,12 +116,12 @@ function Show-ModulesMenu {
         Write-Host "  [3]  Stale Account Detection            (CIS 5.3.2, 5.3.3)"
         Write-Host "  [4]  Over-Permissioned Groups and Roles (CIS 1.2.1, 5.3.1, 5.3.3, 5.3.4)"
         Write-Host "  [5]  Tenant Security Posture            (CIS 5.1.2.3 - 5.1.2.6)"
-        Write-Host "  [6]  Guest and External Access Risk     (CIS 5.1.6, 5.3.2, 7.2.x, 9.1.1 - 9.1.3)"
+        Write-Host "  [6]  Guest and External Access Risk     (CIS 5.1.6, 5.3.2, 7.2.7, 9.1.1 - 9.1.3)"
         Write-Host "  [7]  Access Reviews                     (CIS 5.3.2, 5.3.3)"
         Write-Host "  [8]  Auth / MFA / Password Posture      (CIS 1.3.1, 5.2.3.5, 5.2.3.6, 5.2.4.1)"
         Write-Host "  [9]  Privileged Identity Management     (CIS 5.3.1, 5.3.4, 5.3.5)"
         Write-Host "  [10] Devices and Endpoint Trust         (CIS 4.1, 4.2, 5.2.2.9, 5.2.2.10)"
-        Write-Host "  [11] Custom Subscription Admin Roles    (CIS 5.23)     * Requires Connect-AzAccount" -ForegroundColor Gray
+        Write-Host "  [11] Custom Subscription Admin Roles    (CIS 5.2.3)     * Requires Connect-AzAccount" -ForegroundColor Gray
         Write-Host "  [12] Audit Log Configuration            (CIS 3.1.1)    * Requires Connect-ExchangeOnline" -ForegroundColor Gray
         Write-Host "  [13] MFA Registration Gap               (CIS 5.2.3.4, 5.2.2.1)"
         Write-Host "  [14] Disabled User Permissions          (CIS 5.3.5)    * Requires Connect-AzAccount" -ForegroundColor Gray
