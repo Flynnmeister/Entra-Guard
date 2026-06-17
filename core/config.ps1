@@ -10,7 +10,7 @@ if ($global:ToolkitConfig) { return }
 $global:ToolkitConfig = @{
 
 
-    TenantId    = "0f7c66dd-58b8-443f-98b6-f6086afd779a"
+    TenantId    = ""
     Environment = "Global"
     ReportPath  = "$PSScriptRoot\..\reports"
 
